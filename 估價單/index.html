@@ -172,6 +172,21 @@ input:focus, textarea:focus { outline: none; border-color: #c85c3e; background: 
 .status-msg.error { color: #e53935; }
 .status-msg.success { color: #2e7d32; }
 </style>
+<script>
+var quoteUsageSession;
+function quoteUsageId(){return crypto.randomUUID();}
+try{quoteUsageSession=sessionStorage.getItem('outstanding_usage_session');if(!quoteUsageSession){quoteUsageSession=quoteUsageId();sessionStorage.setItem('outstanding_usage_session',quoteUsageSession);}}catch(e){try{quoteUsageSession=quoteUsageId()}catch(_){}}
+function recordQuoteUsage(outcome,started){
+ try{
+  if(!quoteUsageSession)return;
+  var key="sb_publishable_Jrp7cxW-ppSJtrk-lScZjA_blNEnBRG";
+  fetch('https://packaiwgsswrjvxdsejw.supabase.co/functions/v1/service-usage',{
+   method:'POST',keepalive:true,headers:{'Content-Type':'application/json',apikey:key,Authorization:'Bearer '+key},
+   body:JSON.stringify({id:quoteUsageId(),session_id:quoteUsageSession,service:'outstanding_quote',operation:'pdf_export',outcome:outcome,duration_ms:Math.max(0,Math.min(3600000,Math.round(performance.now()-started))),is_test:new URLSearchParams(location.search).get('usage_test')==='1'})
+  }).catch(function(){});
+ }catch(e){}
+}
+</script>
 </head>
 <body>
 
@@ -608,6 +623,7 @@ function collectData() {
 // ── PDF 產生（排版照參考檔案，支援自動分頁） ──
 async function generatePDF(isPreview) {
   if (isPreview === undefined) isPreview = false;
+  var usageStarted=performance.now(),usageOutcome='success';
   var btn = document.getElementById('generateBtn');
   var msg = document.getElementById('statusMsg');
   if (!isPreview) { btn.disabled = true; msg.className = 'status-msg'; msg.textContent = '正在產生估價單...'; }
@@ -1000,6 +1016,7 @@ async function generatePDF(isPreview) {
       finalPdfBytes = await merged.save();
       if (!isPreview) { msg.className = 'status-msg success'; msg.textContent = '✅ 估價單已產生（含條款說明）'; }
     } catch(e) {
+      usageOutcome='partial';
       // 沒有 terms.pdf，仍對估價單本身加頁碼
       try {
         var PDFDocument2 = PDFLib.PDFDocument;
@@ -1039,10 +1056,12 @@ async function generatePDF(isPreview) {
       var dateStr = (document.getElementById('quoteDate').value || 'quote').replace(/-/g, '');
       a.download = '傑出油漆估價單_' + safeClientName + '_' + dateStr + '.pdf';
       a.click(); URL.revokeObjectURL(url);
+      recordQuoteUsage(usageOutcome,usageStarted);
     }
 
   } catch(err) {
     if (!isPreview) {
+      recordQuoteUsage('failure',usageStarted);
       msg.className = 'status-msg error'; msg.textContent = '❌ 產生失敗：' + err.message;
     }
     console.error(err);
